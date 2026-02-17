@@ -1,50 +1,274 @@
-# Welcome to your Expo app 👋
+# Expo Go Demo: Local Notifications + Deep Linking (SDK 53+)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Tämä demo näyttää, miten Expo Go:ssa voidaan:
 
-## Get started
+- lähettää **local notification**
+- käsitellä käyttäjän klikkaama notifikaatio
+- ohjata käyttäjä oikeaan näkymään **Expo Router** -reitityksen kautta
+  → Esimerkissä avataan reitti: `/messages/42`
 
-1. Install dependencies
+Demossa ei tarvita dev buildia.
 
-   ```bash
-   npm install
-   ```
+---
 
-2. Start the app
+## 1. Projektin luonti
 
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npx create-expo-app push-local-demo
+cd push-local-demo
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+---
 
-## Learn more
+## 2. Asennettavat riippuvuudet
 
-To learn more about developing your project with Expo, look at the following resources:
+Expo Go:ssa toimivat paketit:
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```sh
+npx expo install expo-notifications expo-linking
+npx expo install expo-router
+```
 
-## Join the community
+Lisäksi:
 
-Join our community of developers creating universal apps.
+```sh
+npx expo install react-native-screens react-native-safe-area-context
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+---
+
+## 3. Projektin rakenne
+
+```
+push-local-demo/
+ ┣ app/
+ ┃ ┣ _layout.js
+ ┃ ┣ index.js
+ ┃ ┗ messages/
+ ┃    ┗ [id].js
+ ┣ src/
+ ┃ ┗ notifications.js
+ ┗ app.json
+```
+
+---
+
+## 4. Layout-konfiguraatio
+### `app/_layout.js`
+
+```js
+import { Stack } from "expo-router";
+
+export default function Layout() {
+  return (
+    <Stack
+      screenOptions={{
+        headerStyle: { backgroundColor: "#111" },
+        headerTintColor: "white",
+      }}
+    />
+  );
+}
+```
+
+---
+
+## 5. Notification-logiikka
+### `src/notifications.js`
+
+Sisältää:
+
+- foreground-notifikaation näyttö
+- local notificationin lähetys
+- listenerin, joka reagoi käyttäjän klikkaamaan notifikaatioon
+- deep link → `router.push("/messages/:id")`
+
+```js
+import * as Notifications from "expo-notifications";
+import { router } from "expo-router";
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowAlert: true,
+    shouldPlaySound: false,
+    shouldSetBadge: false,
+  }),
+});
+
+export async function sendLocalNotification() {
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: "Uusi viesti 💬",
+      body: "Avaa viesti ID 42",
+      data: {
+        screen: "message",
+        id: "42",
+      },
+    },
+    trigger: null, // heti
+  });
+}
+
+export function setupNotificationListener() {
+  return Notifications.addNotificationResponseReceivedListener(
+    (response) => {
+      const data = response.notification.request.content.data;
+      console.log("Notification tapped:", data);
+
+      if (data?.screen === "message") {
+        router.push(`/messages/${data.id}`);
+      }
+    }
+  );
+}
+```
+
+---
+
+## 6. Etusivu (lähettää local notificationin)
+### `app/index.js`
+
+```js
+import { useEffect } from "react";
+import { View, Text, Button, StyleSheet } from "react-native";
+
+import {
+  sendLocalNotification,
+  setupNotificationListener,
+} from "../src/notifications";
+
+export default function HomeScreen() {
+  useEffect(() => {
+    const sub = setupNotificationListener();
+    return () => sub.remove();
+  }, []);
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>
+        Expo Go Local Notification Demo 🚀
+      </Text>
+
+      <Text style={styles.text}>
+        Tämä toimii ilman dev buildia.
+      </Text>
+
+      <Button
+        title="Send Local Notification"
+        onPress={sendLocalNotification}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 24,
+    gap: 20,
+  },
+  title: {
+    fontSize: 22,
+    fontWeight: "bold",
+  },
+  text: {
+    fontSize: 16,
+    color: "gray",
+  },
+});
+```
+
+---
+
+## 7. Deep link -kohdesivu
+### `app/messages/[id].js`
+
+```js
+import { View, Text, StyleSheet } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+
+export default function MessageDetail() {
+  const { id } = useLocalSearchParams();
+
+  return (
+    <View style={styles.container}>
+      <Text style={styles.title}>
+        Message Detail 📩
+      </Text>
+
+      <Text style={styles.text}>
+        Opened from a local notification tap!
+      </Text>
+
+      <Text style={styles.id}>
+        Message ID: {id}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 24,
+  },
+  title: {
+    fontSize: 24,
+    fontWeight: "bold",
+  },
+  text: {
+    marginTop: 12,
+    fontSize: 16,
+  },
+  id: {
+    marginTop: 20,
+    fontSize: 18,
+    color: "blue",
+  },
+});
+```
+
+---
+
+## 8. `app.json` (Expo Go -yhteensopiva)
+
+```json
+{
+  "expo": {
+    "name": "push-local-demo",
+    "slug": "push-local-demo"
+  }
+}
+```
+
+---
+
+## Käyttöohje
+
+```sh
+npx expo start
+```
+
+Sen jälkeen:
+
+1. Avaa projekti **Expo Go** -sovelluksella.
+2. Paina "Send Local Notification".
+3. Notifikaatio ilmestyy.
+4. Klikkaa notifikaatiota.
+5. Sovellus avaa reitin:
+
+```
+/messages/42
+```
+
+---
+
+## Mitä tämä demo opettaa?
+
+- notification **payload + data**
+- **deep linking** Expo Routerilla
+- toimii Expo Go:ssa ilman buildia
+- sama logiikka kuin remote push -notifikaatioissa
+
